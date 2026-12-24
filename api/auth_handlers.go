@@ -195,15 +195,15 @@ func RevokeCLIToken(id string) (bool, error) {
 //	curl -u "<token>:" http://localhost:3000/api/<path>
 //
 // Behavior:
-//   - Request has no Authorization header → passed through unchanged.
+//   - Request has no Authorization header → 401 (fail closed)
 //   - Request has a valid Basic-auth CLI token → passed through.
 //   - Request has an Authorization header with an invalid/unknown token → 401.
 func WithCLITokenAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
-			// No auth header — let the request pass through as before.
-			next.ServeHTTP(w, r)
+			// No auth header — reject the request (fail closed)
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
 
@@ -233,6 +233,82 @@ func WithCLITokenAuth(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// WithSessionAuth is HTTP middleware that validates an AccessToken JWT.
+// It reads the token from the AccessToken header, verifies the signature and
+// expiry, and rejects requests that lack a valid token.
+// This middleware enforces default-deny policy: all requests must have a
+// valid access token or be explicitly exempted by being routed outside this
+// middleware.
+func WithSessionAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawToken := r.Header.Get("AccessToken")
+		if rawToken == "" {
+			// No access token header → reject the request
+			writeJSON(w, http.StatusUnauthorized, errorResponse{Message: "missing access token"})
+			return
+		}
+
+		// Parse and verify the token (do not allow expired tokens for resource access)
+		claims, err := parseToken(rawToken, false)
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, errorResponse{Message: "invalid access token"})
+			return
+		}
+
+		// Verify the token is an access token (not a refresh token)
+		if claims.TokenType != "access" {
+			writeJSON(w, http.StatusUnauthorized, errorResponse{Message: "invalid token type"})
+			return
+		}
+
+		// Token is valid; pass the request through
+		next.ServeHTTP(w, r)
+	})
+}
+
+// WithSessionOrCLIAuth is HTTP middleware that accepts either:
+//   - A valid JWT access token in the AccessToken header, OR
+//   - A valid CLI token in Basic auth (Authorization: Basic base64(token:))
+//
+// This allows both browser-based sessions and CLI scripts to authenticate.
+// It implements default-deny: requests must have one of these valid credentials.
+func WithSessionOrCLIAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// First, check for JWT access token
+		accessToken := r.Header.Get("AccessToken")
+		if accessToken != "" {
+			claims, err := parseToken(accessToken, false)
+			if err == nil && claims.TokenType == "access" {
+				// Valid access token found
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+
+		// Second, check for CLI token in Basic auth
+		authHeader := r.Header.Get("Authorization")
+		if authHeader != "" {
+			const prefix = "Basic "
+			if strings.HasPrefix(authHeader, prefix) {
+				decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(authHeader, prefix))
+				if err == nil {
+					parts := strings.SplitN(string(decoded), ":", 2)
+					token := parts[0]
+					ok, err := VerifyCLIToken(token)
+					if err == nil && ok {
+						// Valid CLI token found
+						next.ServeHTTP(w, r)
+						return
+					}
+				}
+			}
+		}
+
+		// No valid credentials found
+		writeJSON(w, http.StatusUnauthorized, errorResponse{Message: "unauthorized"})
+	}
 }
 
 // tokenClaims holds the data encoded inside an auth token.
