@@ -146,69 +146,93 @@ func main() {
 	fmt.Println("Service ledger initialized successfully")
 
 	mux := http.NewServeMux()
+
+	// Public routes - no authentication required
+	publicRoutes := []string{
+		"/user/login",
+		"/user/get-auth/",
+	}
+
 	mux.HandleFunc("/user/login", api.Login)
 	mux.HandleFunc("/user/get-auth/", api.RefreshAuth)
-	mux.HandleFunc("/get-server-metrics", api.GetSystemMetrics)
-	mux.HandleFunc("/get-containers", computeapi.GetContainers)
-	mux.HandleFunc("/get-images", storageapi.GetContainerRegistry)
-	mux.HandleFunc("/list-blob-buckets", storageapi.ListBlobBuckets)
-	mux.HandleFunc("/get-blobs", storageapi.GetBlobBuckets)
-	mux.HandleFunc("/create-bucket", storageapi.CreateBucket)
-	mux.HandleFunc("/upload-object", storageapi.UploadObject)
-	mux.HandleFunc("/delete-object", storageapi.DeleteObject)
-	mux.HandleFunc("/delete-bucket", storageapi.DeleteBucket)
-	mux.HandleFunc("/download-object", storageapi.DownloadObject)
-	mux.HandleFunc("/rename-bucket", storageapi.RenameBucket)
-	mux.HandleFunc("/list-container-mount-buckets", storageapi.ListContainerMountBuckets)
-	mux.HandleFunc("/list-functions", computeapi.ListFunctions)
-	mux.HandleFunc("/invoke-function", computeapi.InvokeFunction)
-	mux.HandleFunc("/create-function", computeapi.CreateFunction)
-	mux.HandleFunc("/delete-function", computeapi.DeleteFunction)
-	mux.HandleFunc("/get-function/", computeapi.GetFunction)
-	mux.HandleFunc("/update-function/", computeapi.UpdateFunction)
-	mux.HandleFunc("/get-function-logs/", computeapi.GetFunctionLogs)
-	mux.HandleFunc("/get-service-status", service_ledger.GetServiceStatusHandler)
-	mux.HandleFunc("/enable-service", service_ledger.EnableServiceHandler)
-	mux.HandleFunc("/enable-service-stream", service_ledger.EnableServiceStreamHandler)
-	mux.HandleFunc("/sync-pipelines", service_ledger.SyncPipelinesHandler)
-	mux.HandleFunc("/sync-functions", service_ledger.SyncFunctionsHandler)
-	mux.HandleFunc("/create-pipeline", api.CreatePipeline)
-	mux.HandleFunc("/get-pipelines", api.GetPipelines)
-	mux.HandleFunc("/get-pipeline/", api.GetPipeline)
-	mux.HandleFunc("/update-pipeline/", api.UpdatePipeline)
-	mux.HandleFunc("/delete-pipeline/", api.DeletePipeline)
-	mux.HandleFunc("/run-pipeline/", api.RunPipeline)
-	mux.HandleFunc("/stop-pipeline/", api.StopPipeline)
-	mux.HandleFunc("/get-pipeline-logs/", api.GetPipelineLogs)
-	mux.HandleFunc("/build-image", storageapi.BuildImage)
-	mux.HandleFunc("/build-image-stream", storageapi.BuildImageStream)
-	mux.HandleFunc("/delete-image", storageapi.DeleteImage)
-	mux.HandleFunc("/pull-image", storageapi.PullImage)
-	mux.HandleFunc("/pull-image-stream", storageapi.PullImageStream)
-	mux.HandleFunc("/get-image", storageapi.GetImage)
-	mux.HandleFunc("/get-image-logs", storageapi.GetImageLogs)
-	mux.HandleFunc("/delete-container", computeapi.DeleteContainer)
-	mux.HandleFunc("/get-container", computeapi.GetContainer)
-	mux.HandleFunc("/container-logs", computeapi.GetContainerLogs)
-	mux.HandleFunc("/containers/", computeapi.ContainerAction)
-	mux.HandleFunc("/pull-and-run", computeapi.PullAndRun)
-	mux.HandleFunc("/pull-and-run-stream", computeapi.PullAndRunStream)
-	mux.HandleFunc("/update-container", computeapi.UpdateContainer)
-	mux.HandleFunc("/get-instance-domain", api.GetInstanceDomainHandler)
-	mux.HandleFunc("/set-instance-domain", api.SetInstanceDomainHandler)
-	mux.HandleFunc("/get-ssl-status", api.GetSSLStatusHandler)
-	mux.HandleFunc("/configure-ssl", api.ConfigureSSLHandler)
-	mux.HandleFunc("/generate-cli-token", api.GenerateCLITokenHandler)
-	mux.HandleFunc("/list-cli-tokens", api.ListCLITokensHandler)
-	mux.HandleFunc("/revoke-cli-token/", api.RevokeCLITokenHandler)
-	mux.HandleFunc("/list-gateway-routes", api.ListGatewayRoutes)
-	mux.HandleFunc("/create-gateway-route", api.CreateGatewayRoute)
-	mux.HandleFunc("/update-gateway-route/", api.UpdateGatewayRoute)
-	mux.HandleFunc("/delete-gateway-route/", api.DeleteGatewayRoute)
-	mux.HandleFunc("/", api.HandleGatewayRoutes)
 
-	// Wrap all routes with CORS middleware, then CLI token authentication.
-	handler := withCORS(api.WithCLITokenAuth(mux))
+	// Protected routes - require valid JWT access token or CLI token
+	protectedRoutes := []struct {
+		path    string
+		handler http.HandlerFunc
+	}{
+		{"/get-server-metrics", api.GetSystemMetrics},
+		{"/get-containers", computeapi.GetContainers},
+		{"/get-images", storageapi.GetContainerRegistry},
+		{"/list-blob-buckets", storageapi.ListBlobBuckets},
+		{"/get-blobs", storageapi.GetBlobBuckets},
+		{"/create-bucket", storageapi.CreateBucket},
+		{"/upload-object", storageapi.UploadObject},
+		{"/delete-object", storageapi.DeleteObject},
+		{"/delete-bucket", storageapi.DeleteBucket},
+		{"/download-object", storageapi.DownloadObject},
+		{"/rename-bucket", storageapi.RenameBucket},
+		{"/list-container-mount-buckets", storageapi.ListContainerMountBuckets},
+		{"/list-functions", computeapi.ListFunctions},
+		{"/invoke-function", computeapi.InvokeFunction},
+		{"/create-function", computeapi.CreateFunction},
+		{"/delete-function", computeapi.DeleteFunction},
+		{"/get-function/", computeapi.GetFunction},
+		{"/update-function/", computeapi.UpdateFunction},
+		{"/get-function-logs/", computeapi.GetFunctionLogs},
+		{"/get-service-status", service_ledger.GetServiceStatusHandler},
+		{"/enable-service", service_ledger.EnableServiceHandler},
+		{"/enable-service-stream", service_ledger.EnableServiceStreamHandler},
+		{"/sync-pipelines", service_ledger.SyncPipelinesHandler},
+		{"/sync-functions", service_ledger.SyncFunctionsHandler},
+		{"/create-pipeline", api.CreatePipeline},
+		{"/get-pipelines", api.GetPipelines},
+		{"/get-pipeline/", api.GetPipeline},
+		{"/update-pipeline/", api.UpdatePipeline},
+		{"/delete-pipeline/", api.DeletePipeline},
+		{"/run-pipeline/", api.RunPipeline},
+		{"/stop-pipeline/", api.StopPipeline},
+		{"/get-pipeline-logs/", api.GetPipelineLogs},
+		{"/build-image", storageapi.BuildImage},
+		{"/build-image-stream", storageapi.BuildImageStream},
+		{"/delete-image", storageapi.DeleteImage},
+		{"/pull-image", storageapi.PullImage},
+		{"/pull-image-stream", storageapi.PullImageStream},
+		{"/get-image", storageapi.GetImage},
+		{"/get-image-logs", storageapi.GetImageLogs},
+		{"/delete-container", computeapi.DeleteContainer},
+		{"/get-container", computeapi.GetContainer},
+		{"/container-logs", computeapi.GetContainerLogs},
+		{"/containers/", computeapi.ContainerAction},
+		{"/pull-and-run", computeapi.PullAndRun},
+		{"/pull-and-run-stream", computeapi.PullAndRunStream},
+		{"/update-container", computeapi.UpdateContainer},
+		{"/get-instance-domain", api.GetInstanceDomainHandler},
+		{"/set-instance-domain", api.SetInstanceDomainHandler},
+		{"/get-ssl-status", api.GetSSLStatusHandler},
+		{"/configure-ssl", api.ConfigureSSLHandler},
+		{"/generate-cli-token", api.GenerateCLITokenHandler},
+		{"/list-cli-tokens", api.ListCLITokensHandler},
+		{"/revoke-cli-token/", api.RevokeCLITokenHandler},
+		{"/list-gateway-routes", api.ListGatewayRoutes},
+		{"/create-gateway-route", api.CreateGatewayRoute},
+		{"/update-gateway-route/", api.UpdateGatewayRoute},
+		{"/delete-gateway-route/", api.DeleteGatewayRoute},
+		{"/", api.HandleGatewayRoutes},
+	}
+
+	// Register protected routes with both session auth and CLI token auth
+	for _, route := range protectedRoutes {
+		// Wrap each handler with session auth first (validates JWT), then CLI token auth
+		// This allows either a valid JWT or a valid CLI token to pass through
+		handler := api.WithSessionOrCLIAuth(route.handler)
+		mux.HandleFunc(route.path, handler)
+	}
+
+	_ = publicRoutes // publicRoutes is used to document which routes are public
+
+	// Wrap all routes with CORS middleware
+	handler := withCORS(mux)
 
 	fmt.Println("Server running on localhost:3030")
 	// IMPORTANT: Only listen on localhost for security

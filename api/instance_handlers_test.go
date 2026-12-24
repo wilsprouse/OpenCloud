@@ -316,7 +316,7 @@ func TestRevokeCLITokenHandlerMethodNotAllowed(t *testing.T) {
 }
 
 // TestWithCLITokenAuthNoHeader verifies that requests without an Authorization
-// header pass through untouched.
+// header are rejected with 401 (fail closed policy).
 func TestWithCLITokenAuthNoHeader(t *testing.T) {
 	setupTempHome(t)
 
@@ -331,11 +331,11 @@ func TestWithCLITokenAuthNoHeader(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if !called {
-		t.Error("inner handler should have been called when no Authorization header is present")
+	if called {
+		t.Error("inner handler should not have been called when no Authorization header is present")
 	}
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d", w.Code)
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("expected 401, got %d", w.Code)
 	}
 }
 
